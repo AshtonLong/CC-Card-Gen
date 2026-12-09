@@ -1,23 +1,37 @@
 # CC Card Gen
 
 **Claude Code card generation:** turn a folder of lecture slides or notes into a
-ready-to-import [Anki](https://apps.ankiweb.net/) cloze deck, with an **exam-focused mode**
-that predicts what your exam will actually test.
+ready-to-import [Anki](https://apps.ankiweb.net/) deck of **cloze or basic cards**, with an
+**exam-focused mode** that predicts what your exam will actually test.
 
 Point it at a folder of PDFs (or PPTX/DOCX) and it will:
 
 1. extract every lecture and work out which pages are figures, tables or equations;
 2. read your syllabus to find the exam format, the scope and the assessment materials;
 3. split the lectures across **parallel Claude Code subagents**, which read every slide
-   (viewing figure pages as images) and write cloze cards;
-4. validate the cards (cloze syntax, MathJax math formatting, duplicates, figure
+   (viewing figure pages as images) and write the cards;
+4. validate the cards (card syntax, MathJax math formatting, duplicates, figure
    references, yield levels);
-5. package everything into one `.apkg` with a subdeck per lecture and slide images on
+5. have a second set of subagents, which never see the lectures, check that every card
+   can be answered on its own;
+6. package everything into one `.apkg` with a subdeck per lecture and slide images on
    the back of the cards that need them.
 
 ```
 /anki-deck "C:\Users\me\Desktop\BIOL2100" depth=exam
+/anki-deck "C:\Users\me\Desktop\BIOL2100" type=basic depth=cram
 ```
+
+## Card type setting
+
+| type | What you get |
+|---|---|
+| `cloze` (default) | A sentence with the key term blanked out. One note can test several blanks, each as its own card. |
+| `basic` | A question on the front and a short answer on the back. One note is one card. |
+
+Type and depth are independent, so any type works with any depth. A deck has one type;
+for both, build two decks. Basic decks get "Q&A" in their name, so the two can sit side
+by side in Anki.
 
 ## Depth setting
 
@@ -44,6 +58,26 @@ to the deck.
 "History" is relative to the course. A historical case study in an economics course
 gets cards on its economic lesson, not its timeline; in a history course the dates are
 the content, and they stay.
+
+## Cards that stand alone
+
+Anki shows one card at a time, in random order, weeks after the lecture, so a card is
+only useful if it can be answered from the card alone. A card like "The study found that
+employment `[...]`" can't: which study? The skill checks for this three times.
+
+1. **The writing rules.** Each card names the model, study or case it is about, defines
+   its symbols, and leaves exactly one answer that fits. It never points at another
+   card, a slide, the lecture or a figure the student can't see.
+2. **The validator.** It rejects cards that refer to another card ("as discussed
+   above"), a slide number, the lecture or the textbook, and any two cards that ask the
+   same question but expect different answers. It warns about fronts that lean on a
+   figure, cite an assignment by number, open with "this" or "it", say "the model"
+   without naming it, or leave almost no context around the blank.
+3. **A blind review.** `review_sheet.py` lays out every card as the student sees it,
+   shuffled across lectures. Reviewer subagents that have not seen the lectures read
+   them and flag any card that needs outside context or has more than one fitting
+   answer. Flagged cards go back to the subagent that wrote them, which still has the
+   lecture in context, to be rewritten.
 
 ## Requirements
 
@@ -92,12 +126,13 @@ python -m pip install --no-deps genanki   # see Troubleshooting for why --no-dep
 ## Usage
 
 ```
-/anki-deck <folder> [depth=full|exam|cram] [scope=...] [exam="Midterm 2"] [out=<path>]
+/anki-deck <folder> [type=cloze|basic] [depth=full|exam|cram] [scope=...] [exam="Midterm 2"] [out=<path>]
 ```
 
 Plain language works too:
 
 - `make me an anki deck from ~/school/chem1040, exam mode`
+- `basic cards for my final from ./lectures, cram mode`
 - `/anki-deck ./lectures depth=cram scope=ch5-10`
 - `flashcards for my midterm from the slides in D:\Psych\Lectures, only weeks 6-12`
 
@@ -108,9 +143,12 @@ options. The deck is written to the lecture folder unless you pass `out=`.
 
 - `<Course>_<depth>.apkg` with one subdeck per lecture. Double-click it to import, or use
   File → Import in Anki.
-- **The cards**: each card uses the "Lecture Cloze (anki-deck skill)" note type, with these fields:
-  - **Text**: the cloze sentence. Formulas and symbols are typeset with MathJax
+- **The cards**: cloze cards use the "Lecture Cloze (anki-deck skill)" note type and
+  basic cards the "Lecture Basic (anki-deck skill)" note type, with these fields:
+  - **Text** (cloze): the cloze sentence. Formulas and symbols are typeset with MathJax
     (`\( ... \)`), which Anki renders natively, and clozes can sit inside a formula.
+  - **Front** and **Back** (basic): the question and its answer, with the same MathJax
+    typesetting.
   - **Back Extra**: a short explanation or intuition
   - **Figure**: the slide image, when a graph or table is the thing to learn
   - **Source**: the file and page the card came from
@@ -131,6 +169,8 @@ introduces 20 new cards a day by default, so raise that limit if your exam is so
 Each card-writing subagent typically uses 150–250k tokens. A 10-lecture course runs
 6–8 subagents in parallel, about 1–1.5M tokens and 10–15 minutes in total. Exam mode
 saves study time, not generation cost: it reads everything, then writes fewer cards.
+The stand-alone review adds one small subagent per 300 or so cards. These only read
+the cards, not the lectures, so they cost far less than the card writers.
 
 ## How it works
 
@@ -139,19 +179,22 @@ skills/anki-deck/
 ├── SKILL.md                   # the orchestration workflow Claude follows
 ├── references/
 │   ├── subagent_brief.md      # prompt template for each card-writing subagent
-│   ├── card_writing.md        # card JSON format, cloze rules, MathJax math, figures
+│   ├── review_brief.md        # prompt template for each stand-alone reviewer
+│   ├── card_writing.md        # card JSON format, stand-alone rule, cloze and basic rules, MathJax math, figures
 │   └── exam_focus.md          # yield rubric, evidence ladder, predicted-question blueprint
 └── scripts/
     ├── extract_text.py        # PDF/PPTX/DOCX/TXT -> text with page markers + inventory
     ├── render_pages.py        # PDF pages -> PNG for viewing figures and equations
-    ├── validate_cards.py      # checks cloze syntax, math, tags, yield, figures, duplicates
+    ├── validate_cards.py      # checks card syntax, math, tags, yield, figures, duplicates, stand-alone wording
+    ├── review_sheet.py        # cards -> shuffled front/answer sheets for the blind review
     └── build_deck.py          # manifest -> .apkg (genanki), with figure images
 ```
 
 The main Claude Code session acts as the orchestrator. It reads the syllabus, plans
 batches of 1–2 lectures each, and spawns one subagent per batch. Each subagent reads
 `card_writing.md` and `exam_focus.md`, writes its cards as JSON and validates them. The
-orchestrator then cross-checks for duplicates, spot-checks quality, and builds the deck.
+orchestrator then cross-checks for duplicates, spot-checks quality, runs the blind
+stand-alone review, sends flagged cards back to their writers, and builds the deck.
 
 ### Using the scripts on their own
 
@@ -159,11 +202,12 @@ orchestrator then cross-checks for duplicates, spot-checks quality, and builds t
 S=skills/anki-deck/scripts
 python $S/extract_text.py ./lectures ./work/text
 python $S/render_pages.py ./lectures/week3.pdf ./work/img --sparse
-python $S/validate_cards.py ./work/cards --source-dir ./lectures --depth exam
+python $S/validate_cards.py ./work/cards --source-dir ./lectures --depth exam --type cloze
+python $S/review_sheet.py ./work/cards --out ./work/review
 python $S/build_deck.py ./work/manifest.json
 ```
 
-The card JSON format is one array per lecture:
+The card JSON format is one array per lecture. A cloze card has `text`:
 
 ```json
 [
@@ -178,7 +222,22 @@ The card JSON format is one array per lecture:
 ]
 ```
 
-The manifest is one JSON object:
+A basic card has `front` and `back` instead, and the same other fields:
+
+```json
+[
+  {
+    "front": "If an omitted variable is positively correlated with both X and Y, in which direction is the OLS slope on X biased?",
+    "back": "Upward",
+    "extra": "The coefficient picks up the omitted variable's effect on Y.",
+    "tags": ["ch02_regression", "omitted_variable_bias"],
+    "source": "week2.pdf p.31",
+    "yield": "high"
+  }
+]
+```
+
+`build_deck.py` reads each card's type from its fields. The manifest is one JSON object:
 
 ```json
 {

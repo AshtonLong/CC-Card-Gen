@@ -5,14 +5,14 @@
     "url": "https://github.com/AshtonLong"
   },
   "metadata": {
-    "description": "Claude Code card generation: lecture materials to Anki cloze decks."
+    "description": "Claude Code card generation: lecture materials to Anki decks of cloze or basic cards."
   },
   "plugins": [
     {
       "name": "cc-card-gen",
       "source": "./",
-      "description": "Turn a folder of lecture slides or notes into an Anki cloze deck (.apkg), with full / exam / cram depth settings.",
-      "version": "1.0.0"
+      "description": "Turn a folder of lecture slides or notes into an Anki deck (.apkg) of cloze or basic cards, with full / exam / cram depth settings.",
+      "version": "1.1.0"
     }
   ]
 }

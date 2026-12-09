@@ -74,6 +74,9 @@ card the idea, not the story.
 - Low: `TomTom 2025: {{c1::London}} has the world's longest average travel time per 10 km.`
 - High: `In the monocentric city model with fixed lot size \(L\), the rent gradient is \(r'(d) = {{c1::-t/L}}\), so higher commuting costs make rents fall {{c2::faster}} with distance from the CBD.`
 
+(These examples are cloze cards. In a basic deck the same judgement applies: ask a
+question about the lesson, not about the backdrop.)
+
 A number belongs in an exam-mode deck when it *is* the lesson: a study's headline
 estimate that the lecture builds its conclusion on, a threshold that defines a method
 (e.g. a GPA cutoff in a regression-discontinuity example), or a parameter in a worked
@@ -84,11 +87,11 @@ example the student must be able to reproduce.
 Read the format from the syllabus or exam context and bend the cards toward it.
 
 - **Short answer or written response**: build the parts of a full-mark answer. Use
-  "Explain why…" cards, split multi-reason answers into one cloze per reason, and pair each
+  "Explain why…" cards, split multi-reason answers into one cloze or one card per reason, and pair each
   assumption with its consequence. Include the definition sentence a marker expects to see.
 - **Multiple choice**: fine distinctions, common traps, near-miss concepts, signs and
   directions, "which of these is NOT…".
-- **Calculations and problem sets**: formula cards (cloze each component separately), setup
+- **Calculations and problem sets**: formula cards (test each component separately), setup
   cards (what to compute first), worked examples with the actual numbers, and comparative
   statics in words ("if t rises, the gradient becomes steeper").
 - **Graph-based questions**: what shifts, what slopes which way, where equilibrium moves.
@@ -113,7 +116,7 @@ delimiters are for blueprints only; cards use `\( ... \)`.) Use this format:
 ```
 
 Then write cards so that every key point of every full-mark answer is covered by at least
-one cloze. Finally, add high-yield cards for anything the exam needs that no predicted
+one card (in a cloze deck, at least one deletion). Finally, add high-yield cards for anything the exam needs that no predicted
 question captured, such as core definitions. Working from the blueprint keeps the cards as
 answers to likely questions rather than restatements of slides. It is also a useful study
 sheet in its own right.
