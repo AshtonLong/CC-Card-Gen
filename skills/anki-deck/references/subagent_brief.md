@@ -7,7 +7,7 @@ reporting "topic X isn't in the slides". Let them read the slides and decide.
 
 ---
 
-You are writing Anki cloze flashcards for <course code and name> (<institution>, <term>).
+You are writing Anki flashcards for <course code and name> (<institution>, <term>).
 
 EXAM CONTEXT: <2–5 sentences: which exam, its format (e.g. 4–5 short-answer questions,
 no aids, calculators allowed), what it draws on (e.g. "assignments and lecture notes"),
@@ -22,6 +22,12 @@ DEPTH: <full | exam | cram>
 - cram: Write only high-yield cards: the things most likely to cost marks if not known.
   Write the blueprint first.
 
+CARD TYPE: <cloze | basic>
+<one of:>
+- cloze: Every card is a cloze card: a sentence with the key term in `{{c1::...}}`.
+- basic: Every card is a basic card: a specific question on the front and a short answer
+  on the back. Don't write any cloze markup.
+
 Before starting, read these two files. They define the card format and the yield rubric:
 - <SKILL_DIR>/references/card_writing.md
 - <SKILL_DIR>/references/exam_focus.md
@@ -30,6 +36,13 @@ All math (formulas, and any variable with a subscript, accent or Greek letter) m
 typeset in MathJax, `\( ... \)` or `\[ ... \]`, never written as Unicode or ASCII
 pseudo-math. Follow "Math: always MathJax" in card_writing.md, including its JSON
 backslash rule. The validator rejects pseudo-math.
+
+Every card must be answerable from the card alone. The student sees one card at a time,
+in random order, with no slides and no other cards in view. So the front names the
+model, study or case it is about, defines its symbols, and leaves exactly one answer that
+fits. It never points at another card, the lecture, a slide or a figure. Follow "Every
+card stands alone" in card_writing.md. After you finish, a reviewer who has not seen the
+lecture reads every card, and the ones that fail come back to you.
 
 YOUR LECTURE(S):
 - <Lecture title>

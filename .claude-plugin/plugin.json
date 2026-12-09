@@ -1,7 +1,7 @@
 {
   "name": "cc-card-gen",
-  "version": "1.0.0",
-  "description": "Turn a folder of lecture slides or notes into an Anki cloze deck (.apkg) with parallel Claude Code subagents. Includes an exam-focused depth setting that predicts what will be tested.",
+  "version": "1.1.0",
+  "description": "Turn a folder of lecture slides or notes into an Anki deck (.apkg) of cloze or basic cards with parallel Claude Code subagents. Includes an exam-focused depth setting that predicts what will be tested, and a check that every card can be answered on its own.",
   "author": {
     "name": "AshtonLong",
     "url": "https://github.com/AshtonLong"
@@ -9,5 +9,5 @@
   "homepage": "https://github.com/AshtonLong/CC-Card-Gen",
   "repository": "https://github.com/AshtonLong/CC-Card-Gen",
   "license": "MIT",
-  "keywords": ["anki", "flashcards", "cloze", "spaced-repetition", "study", "exam-prep", "lectures"]
+  "keywords": ["anki", "flashcards", "cloze", "basic-cards", "spaced-repetition", "study", "exam-prep", "lectures"]
 }

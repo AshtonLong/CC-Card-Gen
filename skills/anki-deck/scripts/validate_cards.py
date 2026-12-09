@@ -1,16 +1,25 @@
 #!/usr/bin/env python3
 r"""Validate card JSON files written by the card-writing subagents.
 
-Usage: python validate_cards.py <cards_dir or file.json>... [--source-dir DIR] [--depth full|exam|cram]
+Usage: python validate_cards.py <cards_dir or file.json>... [--source-dir DIR]
+           [--depth full|exam|cram] [--type cloze|basic]
 
-Errors (exit code 1): invalid JSON, missing/broken cloze syntax, nested clozes, HTML tags,
-braces in "extra", bad tags, bad "yield", figure references to missing files/pages, and
-math problems: pseudo-math written in Unicode/ASCII instead of MathJax (θ_A, √(NL/π), β̂,
+A card is a cloze card if it has "text", and a basic card if it has "front" and "back".
+--type makes every card of the other kind an error.
+
+Errors (exit code 1): invalid JSON, missing/broken cloze syntax, nested clozes, a basic
+card without a front or back, cloze markup in a basic card, HTML tags, braces in a cloze
+card's "extra", bad tags, bad "yield", figure references to missing files/pages, cards
+that can't be answered on their own (they point at another card, a slide number, the
+lecture or the textbook; or two cards ask the same question and expect different
+answers), and math problems: pseudo-math written in Unicode/ASCII instead of MathJax (θ_A, √(NL/π), β̂,
 x^2), single-backslash LaTeX mangled by JSON (\frac -> form feed), unbalanced braces or
 \( \) delimiters, clozes straddling math delimiters, unescaped % # $ & inside math,
 line breaks inside math, $...$ delimiters, TeX commands outside math.
 Warnings: long cards, >3 deletions, near-duplicate cards (within and across files),
-yield levels that don't belong in the chosen depth, unknown TeX commands, words or
+yield levels that don't belong in the chosen depth, fronts that may not stand alone (they
+lean on a figure, cite an assignment by number, open with a pronoun, say "the model" or
+"the study" without naming it, or leave almost no context around the blank), unknown TeX commands, words or
 function names typeset as italic variables inside math, hints on clozes inside math.
 """
 import argparse
@@ -24,6 +33,117 @@ import sys
 CLOZE = re.compile(r"\{\{c(\d+)::(.*?)\}\}", re.S)
 HTML = re.compile(r"<\s*/?\s*(b|i|u|br|div|span|p|sub|sup|img|font|li|ul|ol)\b", re.I)
 YIELDS = {"high", "medium", "low"}
+
+# ------------------------------------------------- stand-alone (ambiguity) checks
+# The student sees one card at a time, with no slides and no other cards. These patterns
+# catch fronts that point somewhere else. A blind reviewer does the rest (review_sheet.py).
+OTHER_CARD = re.compile(
+    r"\b(?:previous|preceding|earlier|last|next|following|other|another|prior|above) "
+    r"(?:card|flashcard|question)s?\b"
+    r"|\b(?:as|like) (?:above|before|previously)\b|\bsee (?:above|below)\b"
+    r"|\b(?:mentioned|discussed|described|defined|shown|seen|noted|introduced|covered|stated|given) "
+    r"(?:above|earlier|before|previously|below)\b", re.I)
+OUTSIDE = re.compile(
+    r"\bslides? ?#?\d+\b|\b(?:on|see) (?:page|pg\.?|p\.) ?\d+\b"
+    r"|\b(?:in|from|during|see) (?:the |this |today's |our |last |that |your )?"
+    r"(?:lecture|slideshow|textbook|handout|course notes|lecture notes)\b"
+    r"|\b(?:in|from|see) (?:the|this|today's|our|last|your) (?:lectures|slides?|readings?)\b"
+    r"|\b(?:on|from) (?:the|this|that) slide\b"
+    r"|\b(?:discussed|covered|shown|seen|mentioned|said|learned|presented) in "
+    r"(?:class|lecture|the lecture|the slides|the video|the textbook|the reading)\b"
+    r"|\b(?:we|the (?:professor|instructor|prof|lecturer)) "
+    r"(?:saw|discussed|covered|showed|said|mentioned|learned|talked)\b", re.I)
+FIGURE_REF = re.compile(
+    r"\b(?:shown|seen|pictured|depicted|plotted|drawn|illustrated|labell?ed|marked|highlighted) "
+    r"(?:in|on|by|here)\b"
+    r"|\b(?:the|this|that) (?:figure|graph|diagram|chart|plot|picture|image|table) "
+    r"(?:above|below|shows?|here|on the)\b"
+    r"|\b(?:in|from|on|using) (?:the|this|that) (?:figure|diagram|picture|image|chart|plot)\b"
+    r"|\b(?:figure|fig\.) ?\d+\b", re.I)
+ASSIGN_REF = re.compile(
+    r"\b(?:assignment|quiz|problem set|pset|homework|hw|midterm|worksheet|exercise)\s?#?\d+\b", re.I)
+PRONOUN_START = re.compile(
+    r"^\W*(?:this|that|these|those|it|its|they|their|them|he|she|his|her|such|here|"
+    r"the former|the latter|the same)\b", re.I)
+# "the model" / "this study" with nothing after it that says which one
+BARE_NOUN = re.compile(
+    r"\b[Tt](?:he|his|hat|hese|hose) (models?|stud(?:y|ies)|papers?|articles?|experiments?|"
+    r"examples?|case stud(?:y|ies)|authors?|researchers?|surveys?|datasets?|scenarios?)\b"
+    r"(?!\s*(?:by|of|in|on|from|for|that|where|which|who|whose|with|named|called|above|below)\b)"
+    r"(?!\s*[(\"'`\\A-Z0-9])")
+STOP = set("""a an the of to in on at by for from with and or but if then than as is are was were be
+been it its this that these those which who what when where why how do does did not no so such can
+will would may might into over under per about between each their there has have had""".split())
+
+
+def prompts_for(c):
+    """Return [(label, front, answer)]: every card Anki makes from this note, as the
+    student sees it. A blank shows as [...], or as [hint] when the cloze has a hint."""
+    if "front" in c or "back" in c:
+        return [("", str(c.get("front") or ""), str(c.get("back") or ""))]
+    t = str(c.get("text") or "")
+    out = []
+    for n in sorted({int(n) for n, _ in CLOZE.findall(t)}):
+        answers = []
+
+        def blank(m, n=n, answers=answers):
+            parts = m.group(2).split("::")
+            if int(m.group(1)) != n:
+                return parts[0]
+            answers.append(parts[0].strip())
+            hint = parts[1].strip() if len(parts) > 1 else ""
+            return f"[{hint}]" if hint else "[...]"
+
+        out.append((f"c{n}", CLOZE.sub(blank, t), "; ".join(answers)))
+    return out
+
+
+def _norm(s):
+    return re.sub(r"\W+", " ", s.replace("[...]", " BLANK ")).lower().strip()
+
+
+def standalone_issues(c):
+    """Return (errors, warnings) about a card that can't be answered from the card alone."""
+    errs, warns = [], []
+    prompts = prompts_for(c)
+    if "front" in c or "back" in c:
+        front, both = str(c.get("front") or ""), f"{c.get('front') or ''}\n{c.get('back') or ''}"
+    else:
+        front = both = answer_text(str(c.get("text") or ""))
+    m = OTHER_CARD.search(both)
+    if m:
+        errs.append(f"points at another card or at something not on this one ('{m.group(0)}') - "
+                    "each card is seen alone; put the context on the card")
+    m = OUTSIDE.search(both)
+    if m:
+        errs.append(f"points at the lecture materials ('{m.group(0)}') - the student has no slides "
+                    "when reviewing; state the fact or name its source directly")
+    m = FIGURE_REF.search(front)
+    if m:
+        warns.append(f"front leans on a figure ('{m.group(0)}') - the slide image is shown only on "
+                     "the back; describe the setup in words")
+    m = ASSIGN_REF.search(front)
+    if m:
+        warns.append(f"front cites '{m.group(0)}' - the student won't have it open; make sure the "
+                     "whole question is on the card")
+    m = PRONOUN_START.search(front)
+    if m:
+        warns.append(f"front opens with '{m.group(0).strip()}' - name the thing it refers to")
+    for m in BARE_NOUN.finditer(front):
+        stem = m.group(1).lower()[:4]
+        if stem not in front[:m.start()].lower():     # named earlier on the card -> fine
+            warns.append(f"'{m.group(0)}' is not named - say which one (a name, the authors, or "
+                         "what it is about)")
+            break
+    for label, shown, _ in prompts:
+        words = [w for w in re.findall(r"[A-Za-z0-9]{2,}", re.sub(r"\\[A-Za-z]+|\[[^\]]*\]", " ", shown))
+                 if w.lower() not in STOP]
+        if len(words) < 3:
+            warns.append(f"{label + ': ' if label else ''}almost no context on the front "
+                         f"('{shown.strip()[:50]}') - check it pins down exactly one answer")
+            break
+    return errs, warns
+
 
 # ---------------------------------------------------------------- math checks
 MATH_SPAN = re.compile(r"\\\((.*?)\\\)|\\\[(.*?)\\\]", re.S)
@@ -97,7 +217,7 @@ def math_issues(field, value, has_clozes):
         errs.append(f"{field}: unbalanced MathJax \\( \\)")
     if value.count("\\[") != value.count("\\]"):
         errs.append(f"{field}: unbalanced MathJax \\[ \\]")
-    if "{{{" in value or "}}}" in value:
+    if has_clozes and ("{{{" in value or "}}}" in value):
         errs.append(f"{field}: three braces touch; add a space between the TeX brace and the "
                     "cloze braces, e.g. '\\frac{a}{b} }}'")
 
@@ -177,11 +297,19 @@ def answer_text(t):
     return CLOZE.sub(lambda m: m.group(2).split("::")[0], t)
 
 
+def card_kind(c):
+    """'cloze', 'basic', 'both' or None, judged from the fields present."""
+    cloze, basic = "text" in c, "front" in c or "back" in c
+    return "both" if cloze and basic else "cloze" if cloze else "basic" if basic else None
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("paths", nargs="+")
     ap.add_argument("--source-dir", help="folder with the original lecture files (checks figure refs)")
     ap.add_argument("--depth", choices=sorted(ALLOWED), default=None)
+    ap.add_argument("--type", choices=["cloze", "basic"], default=None,
+                    help="the deck's card type; cards of the other type are errors")
     args = ap.parse_args()
 
     files = []
@@ -193,6 +321,7 @@ def main():
 
     page_counts = {}
     errors, warnings, everything = [], [], []
+    asked = collections.defaultdict(list)        # normalized front -> [(card, answer)]
     for path in files:
         name = os.path.basename(path)
         try:
@@ -203,31 +332,68 @@ def main():
                     if "escape" in str(e).lower() else "")
             errors.append(f"{name}: not a JSON array of cards ({e}){hint}")
             continue
-        ycount, figs = collections.Counter(), 0
+        ycount, kcount, figs = collections.Counter(), collections.Counter(), 0
         for i, c in enumerate(cards):
             key = f"{name}#{i}"
-            t = c.get("text", "") if isinstance(c, dict) else ""
-            clozes = CLOZE.findall(t)
-            if not clozes:
-                errors.append(f"{key}: no {{{{cN::...}}}} cloze")
-            if t.count("{{") != len(clozes) or t.count("}}") != len(clozes):
-                errors.append(f"{key}: stray '{{{{' or '}}}}' (put a space between closing braces in math)")
-            for _, body in clozes:
-                if "{{" in body:
-                    errors.append(f"{key}: nested cloze")
-                if not body.split("::")[0].strip():
-                    errors.append(f"{key}: empty cloze")
-            if len({n for n, _ in clozes}) > 3:
-                warnings.append(f"{key}: more than 3 cloze numbers")
+            kind = card_kind(c) if isinstance(c, dict) else None
+            if kind is None:
+                errors.append(f"{key}: not a card - needs \"text\" (cloze) or \"front\" and \"back\" (basic)")
+                continue
+            if kind == "both":
+                errors.append(f"{key}: has both \"text\" and \"front\"/\"back\" - a card is cloze or basic, not both")
+                continue
+            kcount[kind] += 1
+            if args.type and kind != args.type:
+                errors.append(f"{key}: {kind} card in a type={args.type} deck")
             extra = c.get("extra", "") or ""
-            for field, value in (("text", t), ("extra", extra)):
-                e_, w_ = math_issues(field, value, field == "text")
+            if kind == "cloze":
+                t = c.get("text") or ""
+                clozes = CLOZE.findall(t)
+                if not clozes:
+                    errors.append(f"{key}: no {{{{cN::...}}}} cloze")
+                if t.count("{{") != len(clozes) or t.count("}}") != len(clozes):
+                    errors.append(f"{key}: stray '{{{{' or '}}}}' (put a space between closing braces in math)")
+                for _, body in clozes:
+                    if "{{" in body:
+                        errors.append(f"{key}: nested cloze")
+                    if not body.split("::")[0].strip():
+                        errors.append(f"{key}: empty cloze")
+                if len({n for n, _ in clozes}) > 3:
+                    warnings.append(f"{key}: more than 3 cloze numbers")
+                if "{{" in extra or "}}" in extra:
+                    errors.append(f"{key}: '{{{{' or '}}}}' in extra")
+                fields = (("text", t, True), ("extra", extra, False))
+                words = len(answer_text(t).split())
+                if words > 45:
+                    warnings.append(f"{key}: long card ({words} words)")
+                whole = answer_text(t)
+            else:
+                front, back = c.get("front"), c.get("back")
+                for fname_, v in (("front", front), ("back", back)):
+                    if not isinstance(v, str) or not v.strip():
+                        errors.append(f"{key}: basic card needs a non-empty \"{fname_}\"")
+                front, back = str(front or ""), str(back or "")
+                if CLOZE.search(front + back) or re.search(r"\{\{c\d+::", front + back):
+                    errors.append(f"{key}: cloze markup in a basic card - write a question on the "
+                                  "front and the answer on the back")
+                fields = (("front", front, False), ("back", back, False), ("extra", extra, False))
+                if len(front.split()) > 45:
+                    warnings.append(f"{key}: long question ({len(front.split())} words)")
+                if len(back.split()) > 40:
+                    warnings.append(f"{key}: long answer ({len(back.split())} words) - a basic card "
+                                    "has one short answer; split it")
+                whole = front + " " + back
+            for field, value, has_clozes in fields:
+                e_, w_ = math_issues(field, value, has_clozes)
                 errors += [f"{key}: {m}" for m in e_]
                 warnings += [f"{key}: {m}" for m in w_]
-            if HTML.search(t + extra):
+            if HTML.search(" ".join(v for _, v, _ in fields)):
                 errors.append(f"{key}: HTML tag (use plain text)")
-            if "{{" in extra or "}}" in extra:
-                errors.append(f"{key}: '{{{{' or '}}}}' in extra")
+            e_, w_ = standalone_issues(c)
+            errors += [f"{key}: {m}" for m in e_]
+            warnings += [f"{key}: {m}" for m in w_]
+            for label, shown, answer in prompts_for(c):
+                asked[_norm(shown)].append((f"{key}/{label}" if label else key, answer))
             tags = c.get("tags") or []
             if not tags or any((not isinstance(x, str)) or " " in x for x in tags):
                 errors.append(f"{key}: tags must be a non-empty list of strings without spaces")
@@ -253,11 +419,16 @@ def main():
                                 page_counts[fpath] = d.page_count
                         if not isinstance(page, int) or not 1 <= page <= page_counts[fpath]:
                             errors.append(f"{key}: figure page {page!r} out of range")
-            words = len(answer_text(t).split())
-            if words > 45:
-                warnings.append(f"{key}: long card ({words} words)")
-            everything.append((key, re.sub(r"\W+", " ", answer_text(t)).lower().strip()))
-        print(f"{name}: {len(cards)} cards, yield={dict(ycount)}, figures={figs}")
+            everything.append((key, re.sub(r"\W+", " ", whole).lower().strip()))
+        print(f"{name}: {len(cards)} cards, type={dict(kcount)}, yield={dict(ycount)}, figures={figs}")
+
+    # The same front with two different answers can't be answered: which one is wanted?
+    for shown, hits in asked.items():
+        answers = {_norm(a) for _, a in hits}
+        if shown and len(answers) > 1:
+            listed = "; ".join(f"{k} -> '{a[:30]}'" for k, a in hits[:4])
+            errors.append(f"same question, different answers: {listed} - add what tells them apart "
+                          "to each front, or merge the cards")
 
     for a in range(len(everything)):
         ka, ta = everything[a]

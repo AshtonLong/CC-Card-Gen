@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-r"""Package validated card JSON files into an Anki .apkg (cloze note type, one subdeck per lecture).
+r"""Package validated card JSON files into an Anki .apkg (cloze or basic notes, one subdeck per lecture).
 
 Usage: python build_deck.py <manifest.json> [--pin-guids]
 
@@ -15,10 +15,13 @@ manifest.json:
   ]
 }
 
-Each card: {"text", "extra"?, "tags", "source"?, "yield", "figure"?: {"file"|"pdf": name, "page": N}, "guid"?}.
-Text and extra may contain MathJax (\( ... \) and \[ ... \]); Anki typesets it natively.
+Each card is either a cloze card, {"text", ...}, or a basic card, {"front", "back", ...}.
+Both take "extra"?, "tags", "source"?, "yield", "figure"?: {"file"|"pdf": name, "page": N}, "guid"?.
+A cloze card becomes a "Lecture Cloze" note and a basic card a "Lecture Basic" note.
+Card text may contain MathJax (\( ... \) and \[ ... \]); Anki typesets it natively.
 Figures are rendered from the source PDF page to JPEG and shown on the back of the card.
-Note IDs come from a card's "guid" field if present, else from deck_name + card text, so
+Note IDs come from a card's "guid" field if present, else from deck_name + the card's
+text (cloze) or front (basic), so
 re-importing a rebuilt deck updates existing notes (keeping review history) instead of
 duplicating them.
 
@@ -70,6 +73,34 @@ MODEL = genanki.Model(
     }],
     css=CSS, model_type=genanki.Model.CLOZE,
 )
+BASIC_MODEL_ID = 1524417836
+BASIC_CSS = CSS + """
+.answer { font-weight: 600; color: #1a5fb4; }
+.nightMode .answer, .night_mode .answer { color: #8ab4f8; }
+"""
+BASIC_MODEL = genanki.Model(
+    BASIC_MODEL_ID, "Lecture Basic (anki-deck skill)",
+    fields=[{"name": "Front"}, {"name": "Back"}, {"name": "Back Extra"}, {"name": "Figure"},
+            {"name": "Source"}],
+    templates=[{
+        "name": "Card 1",
+        "qfmt": "{{Front}}",
+        "afmt": "{{FrontSide}}<hr id=answer><div class=answer>{{Back}}</div>"
+                "{{#Back Extra}}<div class=extra>{{Back Extra}}</div>{{/Back Extra}}"
+                "{{#Figure}}<div class=fig>{{Figure}}</div>{{/Figure}}"
+                "<div class=source>{{Source}}</div>",
+    }],
+    css=BASIC_CSS,
+)
+
+
+def is_basic(c):
+    return "front" in c
+
+
+def id_text(c):
+    """The part of a card its note ID is derived from."""
+    return c["front"] if is_basic(c) else c["text"]
 
 
 def stable_id(*parts):
@@ -86,7 +117,7 @@ def pin_guids(man):
         added = 0
         for c in cards:
             if not c.get("guid"):
-                c["guid"] = genanki.guid_for(man["deck_name"], c["text"])
+                c["guid"] = genanki.guid_for(man["deck_name"], id_text(c))
                 added += 1
         with open(sub["cards"], "w", encoding="utf-8") as f:
             json.dump(cards, f, ensure_ascii=False, indent=1)
@@ -106,7 +137,7 @@ def main():
     os.makedirs(media_dir, exist_ok=True)
     slug = hashlib.sha1(deck_name.encode()).hexdigest()[:6]
 
-    docs, media, decks, total_cards, dropped = {}, [], [], 0, 0
+    docs, media, decks, total_cards, dropped, kinds = {}, [], [], 0, 0, {"cloze": 0, "basic": 0}
     for sub in man["subdecks"]:
         deck = genanki.Deck(stable_id(deck_name, sub["title"]), f"{deck_name}::{sub['title']}")
         n_notes = 0
@@ -134,11 +165,15 @@ def main():
             elif fname:
                 print(f"note: figure from non-PDF file {fname} skipped")
             tags = [t.replace(" ", "_") for t in c.get("tags", [])] + [f"yield::{y}"]
+            tail = [esc(c.get("extra")), fig_html, esc(c.get("source"))]
+            if is_basic(c):
+                model, fields = BASIC_MODEL, [esc(c["front"]), esc(c["back"])] + tail
+            else:
+                model, fields = MODEL, [esc(c["text"])] + tail
+            kinds["basic" if is_basic(c) else "cloze"] += 1
             note = genanki.Note(
-                model=MODEL,
-                fields=[esc(c["text"]), esc(c.get("extra")), fig_html, esc(c.get("source"))],
-                tags=tags,
-                guid=c.get("guid") or genanki.guid_for(deck_name, c["text"]),
+                model=model, fields=fields, tags=tags,
+                guid=c.get("guid") or genanki.guid_for(deck_name, id_text(c)),
             )
             deck.add_note(note)
             n_notes += 1
@@ -159,7 +194,8 @@ def main():
         n_cards = db.execute("select count(*) from cards").fetchone()[0]
         db.close()
         n_media = len(json.loads(z.read("media")))
-    print(f"\nWrote {out} ({os.path.getsize(out) / 1e6:.1f} MB): {n_notes} notes -> {n_cards} cards, "
+    made = " + ".join(f"{n} {k}" for k, n in kinds.items() if n)
+    print(f"\nWrote {out} ({os.path.getsize(out) / 1e6:.1f} MB): {n_notes} notes ({made}) -> {n_cards} cards, "
           f"{n_media} images" + (f"; {dropped} cards excluded by include_yield" if dropped else ""))
 
 
