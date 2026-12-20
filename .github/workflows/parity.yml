@@ -1,0 +1,27 @@
+name: Provider parity
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  parity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 sync.py --check
+      - name: Check Bash installs
+        run: |
+          for provider in anthropic codex; do
+            HOME="$RUNNER_TEMP/$provider" ./install.sh --provider "$provider" --skip-deps
+            dir=.claude
+            if [ "$provider" = codex ]; then dir=.codex; fi
+            diff -r "$provider/skills" "$RUNNER_TEMP/$provider/$dir/skills"
+          done
+      - name: Check PowerShell installs
+        shell: pwsh
+        run: |
+          foreach ($provider in 'anthropic', 'codex') {
+            $target = Join-Path $env:RUNNER_TEMP "ps-$provider"
+            ./install.ps1 -Provider $provider -Target $target -SkipDeps
+            git diff --no-index --exit-code "$provider/skills" $target
+            if ($LASTEXITCODE) { exit 1 }
+          }

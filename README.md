@@ -1,6 +1,6 @@
 # CC Card Gen
 
-**Claude Code card generation:** turn a folder of lecture slides or notes into a
+**CC Card Gen** works with Claude Code and OpenAI Codex. Turn a folder of lecture slides or notes into a
 ready-to-import [Anki](https://apps.ankiweb.net/) deck of **cloze or basic cards**, with an
 **exam-focused mode** that predicts what your exam will actually test.
 
@@ -8,7 +8,7 @@ Point it at a folder of PDFs (or PPTX/DOCX) and it will:
 
 1. extract every lecture and work out which pages are figures, tables or equations;
 2. read your syllabus to find the exam format, the scope and the assessment materials;
-3. split the lectures across **parallel Claude Code subagents**, which read every slide
+3. split the lectures across **parallel subagents**, which read every slide
    (viewing figure pages as images) and write the cards;
 4. validate the cards (card syntax, MathJax math formatting, duplicates, figure
    references, yield levels);
@@ -81,7 +81,7 @@ employment `[...]`" can't: which study? The skill checks for this three times.
 
 ## Requirements
 
-- [Claude Code](https://docs.claude.com/en/docs/claude-code)
+- Claude Code or OpenAI Codex with subagents enabled for parallel writing and blind review
 - Python 3.9+ with `pymupdf` and `genanki` (the skill installs these on first run, or
   use the install scripts below)
 - Anki desktop, to import the `.apkg`
@@ -106,17 +106,32 @@ pick it up automatically when you ask for flashcards or an Anki deck from your l
 ```bash
 git clone https://github.com/AshtonLong/CC-Card-Gen.git
 cd CC-Card-Gen
-./install.sh                                         # macOS / Linux / Git Bash
-powershell -ExecutionPolicy Bypass -File install.ps1  # Windows PowerShell
+# macOS, Linux or Git Bash
+./install.sh --provider anthropic
+./install.sh --provider codex
+
+# Windows PowerShell
+powershell -ExecutionPolicy Bypass -File install.ps1 -Provider anthropic
+powershell -ExecutionPolicy Bypass -File install.ps1 -Provider codex
 ```
 
-This copies `skills/anki-deck` to `~/.claude/skills/anki-deck` and installs the Python
-dependencies. Invoke it as `/anki-deck`.
+Run the command for your provider or run both. Omitting the provider keeps the
+Claude Code default. Use `--skip-deps` or `-SkipDeps` if dependencies are installed.
+
+| Provider | Standalone folder | Default installation | Invocation |
+|---|---|---|---|
+| Claude Code | [anthropic](anthropic/skills/anki-deck) | `~/.claude/skills/anki-deck` | `/anki-deck` |
+| Codex | [codex](codex/skills/anki-deck) | `~/.codex/skills/anki-deck` | `$anki-deck` |
+
+Codex uses `CODEX_HOME` when set. Both versions require separate writers and
+fresh reviewers. If delegation is unavailable, the workflow pauses. Actual
+parallelism depends on the available slots. Card wording may differ by model.
 
 ### Option C: manual
 
-Copy `skills/anki-deck/` into `~/.claude/skills/` (personal) or `<project>/.claude/skills/`
-(one project), then:
+Copy the entire `anki-deck` folder from the provider directory above into the
+corresponding skills directory. Install dependencies in the Python environment
+you will use for the skill.
 
 ```bash
 python -m pip install pymupdf chevron frozendict cached-property
@@ -124,6 +139,8 @@ python -m pip install --no-deps genanki   # see Troubleshooting for why --no-dep
 ```
 
 ## Usage
+
+Use `$anki-deck` in Codex and `/anki-deck` in Claude Code. Both take the same arguments.
 
 ```
 /anki-deck <folder> [type=cloze|basic] [depth=full|exam|cram] [scope=...] [exam="Midterm 2"] [out=<path>]
@@ -136,7 +153,7 @@ Plain language works too:
 - `/anki-deck ./lectures depth=cram scope=ch5-10`
 - `flashcards for my midterm from the slides in D:\Psych\Lectures, only weeks 6-12`
 
-If the syllabus doesn't make the exam's scope clear, Claude asks you once with concrete
+If the syllabus doesn't make the exam's scope clear, the skill asks you once with concrete
 options. The deck is written to the lecture folder unless you pass `out=`.
 
 ### What you get
@@ -166,17 +183,31 @@ introduces 20 new cards a day by default, so raise that limit if your exam is so
 
 ### Cost
 
-Each card-writing subagent typically uses 150–250k tokens. A 10-lecture course runs
+In Claude Code, each card-writing subagent typically uses 150–250k tokens. A 10-lecture course runs
 6–8 subagents in parallel, about 1–1.5M tokens and 10–15 minutes in total. Exam mode
 saves study time, not generation cost: it reads everything, then writes fewer cards.
 The stand-alone review adds one small subagent per 300 or so cards. These only read
 the cards, not the lectures, so they cost far less than the card writers.
 
+## Keeping both versions in sync
+
+To sync automatically on commit in a fresh clone, run
+`git config --local core.hooksPath .githooks`. If you already use Git hooks, keep
+them and call `.githooks/pre-commit` from your existing pre-commit hook instead.
+Stage shared edits first. The hook refuses to mix in unstaged skill changes.
+
+For manual updates, edit shared files in `anthropic/skills/anki-deck/` and run `python sync.py` from
+the repository root. Commit both directories. The script copies the scripts,
+briefs and workflow, translating only provider tool names and invocation syntax.
+Codex UI metadata lives in `codex/skills/anki-deck/agents/openai.yaml`.
+Run `python sync.py --check` to verify parity without writing. CI checks every
+push and pull request. If a tool binding changes, update the mapping in `sync.py`.
+
 ## How it works
 
 ```
-skills/anki-deck/
-├── SKILL.md                   # the orchestration workflow Claude follows
+<provider>/skills/anki-deck/
+├── SKILL.md                   # the orchestration workflow both providers follow
 ├── references/
 │   ├── subagent_brief.md      # prompt template for each card-writing subagent
 │   ├── review_brief.md        # prompt template for each stand-alone reviewer
@@ -190,7 +221,7 @@ skills/anki-deck/
     └── build_deck.py          # manifest -> .apkg (genanki), with figure images
 ```
 
-The main Claude Code session acts as the orchestrator. It reads the syllabus, plans
+The main session acts as the orchestrator. It reads the syllabus, plans
 batches of 1–2 lectures each, and spawns one subagent per batch. Each subagent reads
 `card_writing.md` and `exam_focus.md`, writes its cards as JSON and validates them. The
 orchestrator then cross-checks for duplicates, spot-checks quality, runs the blind
@@ -199,7 +230,7 @@ stand-alone review, sends flagged cards back to their writers, and builds the de
 ### Using the scripts on their own
 
 ```bash
-S=skills/anki-deck/scripts
+S=anthropic/skills/anki-deck/scripts  # or codex/skills/anki-deck/scripts
 python $S/extract_text.py ./lectures ./work/text
 python $S/render_pages.py ./lectures/week3.pdf ./work/img --sparse
 python $S/validate_cards.py ./work/cards --source-dir ./lectures --depth exam --type cloze

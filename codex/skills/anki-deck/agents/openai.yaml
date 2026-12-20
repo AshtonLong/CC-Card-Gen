@@ -1,0 +1,4 @@
+interface:
+  display_name: "Anki Deck"
+  short_description: "Build Anki decks from lectures, slides, and notes"
+  default_prompt: "Use $anki-deck to turn my course materials into a validated Anki deck."

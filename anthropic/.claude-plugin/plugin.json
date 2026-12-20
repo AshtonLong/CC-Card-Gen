@@ -1,6 +1,6 @@
 {
   "name": "cc-card-gen",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Turn a folder of lecture slides or notes into an Anki deck (.apkg) of cloze or basic cards with parallel Claude Code subagents. Includes an exam-focused depth setting that predicts what will be tested, and a check that every card can be answered on its own.",
   "author": {
     "name": "AshtonLong",

@@ -7,8 +7,7 @@ Usage: python render_pages.py <file.pdf> <out_dir> [--pages 3,5-9] [--sparse] [-
   --sparse  only pages with little extractable text (usually the image-only slides).
   --zoom    render scale (1.6 is readable for slides; raise it to zoom into small print).
 
-Prints the PNG paths; open them with the Read tool to look at them. The Read tool's own
-PDF reader needs poppler, which is often not installed, so use this script instead.
+Prints the PNG paths for visual inspection.
 """
 import argparse
 import os

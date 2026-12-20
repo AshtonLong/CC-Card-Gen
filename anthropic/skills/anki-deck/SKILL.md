@@ -43,7 +43,9 @@ Type and depth are independent: any type works with any depth.
 
 Let SKILL_DIR be the directory containing this file. WORK is a fresh folder in your
 session scratchpad (or the system temp dir), for example `anki-<course>`. Use `python`,
-or `python3` where that is the command available.
+or `python3` where that is the command available. On Windows, if the dedicated
+environment exists, use `& "$HOME/.codex/venvs/anki-deck/Scripts/python.exe"` in
+PowerShell for all examples below. Pass the same interpreter to writers and use UTF-8.
 
 ### 1. Install dependencies (only what is missing)
 
@@ -95,8 +97,10 @@ subagents at most. Give each lecture a key and a first tag, such as `ch03` and
 
 ### 5. Spawn the card writers in parallel
 
-Send one message containing one Agent call (general-purpose) per batch, all in the
-foreground, so they run at the same time. Build each prompt from
+Use the Agent tool to start one independent writer per batch.
+Run writers in parallel, in waves if needed to fit the available slots. Wait for all
+writers before validation. Both writing and blind review require subagents.
+If delegation is blocked, pause and report the blocker. Never substitute self-review. Build each prompt from
 `references/subagent_brief.md`, including the card type. Each agent reads
 `references/card_writing.md` and `references/exam_focus.md`, and writes
 `WORK/cards/<key>.json`. For exam and cram, each also writes `WORK/blueprints/<key>.md`.
@@ -143,8 +147,9 @@ python SKILL_DIR/scripts/review_sheet.py WORK/cards --out WORK/review
 This writes `WORK/review/part1.txt`, `part2.txt` and so on: each card's front and answer
 exactly as the student sees them, shuffled across lectures, about 300 to a part.
 
-1. **Review.** Send one message containing one Agent call (general-purpose) per part,
-   all in the foreground. Build each prompt from `references/review_brief.md`. Give the
+1. **Review.** Use the Agent tool to start a fresh reviewer per part with no inherited
+   conversation. Run them in parallel, in waves if needed. Wait for every review
+   before editing any cards. Build each prompt from `references/review_brief.md`. Give the
    reviewers nothing but the course name and their sheet: anything more about the
    lectures defeats the test. Each writes `WORK/review/part<k>.json`.
 2. **Fix.** Read the findings. For each cards file with flagged cards, send its writer a
