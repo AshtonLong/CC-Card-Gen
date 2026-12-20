@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install the anki-deck skill as a personal Claude Code skill, plus its Python dependencies.
+# Install the anki-deck skill as a personal Claude Code or Codex skill, plus its Python dependencies.
 #
 #   ./install.sh               # copy skill to ~/.claude/skills/anki-deck and install deps
 #   ./install.sh --skip-deps   # copy the skill only
@@ -8,13 +8,26 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-TARGET="${CLAUDE_SKILLS_DIR:-$HOME/.claude/skills}/anki-deck"
+provider=anthropic
+skip_deps=false
+while (( $# )); do
+  case "$1" in
+    --provider) provider="$2"; shift 2 ;;
+    --skip-deps) skip_deps=true; shift ;;
+    *) echo "Unknown option $1" >&2; exit 2 ;;
+  esac
+done
+case "$provider" in
+  anthropic) TARGET="${CLAUDE_SKILLS_DIR:-$HOME/.claude/skills}/anki-deck" ;;
+  codex) TARGET="${CODEX_HOME:-$HOME/.codex}/skills/anki-deck" ;;
+  *) echo "Choose anthropic or codex" >&2; exit 2 ;;
+esac
 
 mkdir -p "$TARGET"
-cp -R "$HERE/skills/anki-deck/." "$TARGET/"
+cp -R "$HERE/$provider/skills/anki-deck/." "$TARGET/"
 echo "Installed skill -> $TARGET"
 
-if [ "${1:-}" = "--skip-deps" ]; then
+if "$skip_deps"; then
   exit 0
 fi
 
@@ -28,4 +41,4 @@ echo "Installing Python dependencies with $PY ..."
 # genanki's pyyaml dependency often fails to build on new Python versions and isn't needed
 # here (build_deck.py stubs it), so install genanki without dependencies.
 "$PY" -m pip install --upgrade --no-deps genanki
-echo "Done. In Claude Code, run: /anki-deck <path-to-lecture-folder> depth=exam"
+echo "Installed Python dependencies."

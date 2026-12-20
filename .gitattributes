@@ -1,3 +1,6 @@
 * text=auto
+.githooks/* text eol=lf
+anthropic/skills/** text=auto eol=lf
+codex/skills/** text=auto eol=lf
 *.sh text eol=lf
 *.ps1 text eol=crlf
